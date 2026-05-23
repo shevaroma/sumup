@@ -10,6 +10,7 @@ export const SalonListPage = () => {
   const { data: salons, isLoading, isError, error, refetch } = useSalons();
   const [search, setSearch] = useState("");
   const [district, setDistrict] = useState("");
+  const [category, setCategory] = useState("");
 
   const districts = useMemo(() => {
     if (!salons) return [];
@@ -24,9 +25,10 @@ export const SalonListPage = () => {
     return salons.filter((salon) => {
       const matchesDistrict = !district || salon.district === district;
       const matchesSearch = !query || salon.name.toLowerCase().includes(query);
-      return matchesDistrict && matchesSearch;
+      const matchesCategory = !category || salon.category === category;
+      return matchesDistrict && matchesSearch && matchesCategory;
     });
-  }, [salons, search, district]);
+  }, [salons, search, district, category]);
 
   if (isLoading) {
     return <LoadingState label="Loading salons…" />;
@@ -52,9 +54,11 @@ export const SalonListPage = () => {
       <SalonFilters
         search={search}
         district={district}
+        category={category}
         districts={districts}
         onSearchChange={setSearch}
         onDistrictChange={setDistrict}
+        onCategoryChange={setCategory}
       />
 
       {filteredSalons.length === 0 ? (

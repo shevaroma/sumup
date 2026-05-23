@@ -3,6 +3,7 @@ export type Salon = {
   name: string;
   address: string;
   district: string;
+  category: "salon_kosmetyczny" | "barber_shop";
   min_price: number;
   max_price: number;
   rating: number;
