@@ -1,0 +1,4 @@
+.venv/
+salons.db
+__pycache__/
+*.pyc
