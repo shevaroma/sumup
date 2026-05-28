@@ -4,7 +4,7 @@ import time
 import pandas as pd
 import re
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 SCRAPE_TARGETS = [
@@ -23,16 +23,16 @@ LOCATION_HASH = "here:cm:namedplace:20627780"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
 }
-DETAIL_SLEEP_SECONDS = 1.5
+DETAIL_SLEEP_SECONDS = 1
 MIN_PRICE_ZL = 50.0
 PRICE_RE = re.compile(r"(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:[.,]\d{2})?)\s*zł")
 
 
-def _fetch_soup(url: str, params: dict[str, str] | None = None) -> BeautifulSoup:
-    """Fetch a URL and return parsed HTML as BeautifulSoup object."""
+def _fetch_html(url: str, params: dict[str, str] | None = None) -> str:
+    """Fetch a URL and return its HTML."""
     response = requests.get(url, headers=HEADERS, params=params, timeout=15)
     response.raise_for_status()
-    return BeautifulSoup(response.text, "html.parser")
+    return response.text
 
 
 def _parse_address_and_district(address_str: str) -> tuple[str, str]:
@@ -72,14 +72,17 @@ def _price_range_from_values(values: list[object]) -> tuple[float, float]:
 
 def _get_price_range_from_details(url: str) -> tuple[float, float]:
     """Extract (min_price, max_price) from a salon detail page."""
-    soup = _fetch_soup(url)
+    soup = BeautifulSoup(_fetch_html(url), "html.parser")
     full_text = soup.get_text(" ")
     return _price_range_from_values(PRICE_RE.findall(full_text))
 
 
-def _iter_ld_json_objects(soup: BeautifulSoup) -> Iterator[dict[str, Any]]:
-    """Yield individual JSON-LD objects from <script type='application/ld+json'> tags."""
+def _extract_json_ld(html: str) -> list[dict[str, Any]]:
+    """Extract JSON-LD objects from HTML."""
+    soup = BeautifulSoup(html, "html.parser")
+    objects: list[dict[str, Any]] = []
     scripts = soup.find_all("script", {"type": "application/ld+json"})
+
     for script in scripts:
         raw = script.string
         if not raw:
@@ -91,9 +94,11 @@ def _iter_ld_json_objects(soup: BeautifulSoup) -> Iterator[dict[str, Any]]:
         if isinstance(data, list):
             for item in data:
                 if isinstance(item, dict):
-                    yield item
+                    objects.append(item)
         elif isinstance(data, dict):
-            yield data
+            objects.append(data)
+
+    return objects
 
 
 def _extract_prices_from_salon(salon: Mapping[str, Any]) -> tuple[float, float]:
@@ -102,7 +107,7 @@ def _extract_prices_from_salon(salon: Mapping[str, Any]) -> tuple[float, float]:
     prices = [offer.get("price") for offer in offers if isinstance(offer, dict)]
     price_range = salon.get("priceRange")
     prices.extend(PRICE_RE.findall(str(price_range or "")))
-    return _price_range_from_values(prices)
+    return _price_range_from_values(prices)  # type: ignore
 
 
 def _extract_rating(salon: Mapping[str, Any]) -> tuple[float, int]:
@@ -143,10 +148,10 @@ def _parse_salon_entry(entry: Mapping[str, Any]) -> dict[str, object] | None:
     }
 
 
-def _extract_listings_from_ld_json(soup: BeautifulSoup) -> list[dict[str, object]]:
-    """Extract salon listings with prices and ratings from Booksy JSON-LD data."""
+def _parse_salons(json_ld: list[dict[str, Any]]) -> list[dict[str, object]]:
+    """Parse salon listings from Booksy JSON-LD data."""
     results: list[dict[str, object]] = []
-    for item in _iter_ld_json_objects(soup):
+    for item in json_ld:
         if item.get("@type") != "ItemList":
             continue
         for entry in item.get("itemListElement", []) or []:
@@ -167,11 +172,12 @@ def scrape_booksy(
         if len(all_salons) >= max_salons:
             break
         print(f"--- Fetching Page {page} ---")
-        soup = _fetch_soup(
+        html = _fetch_html(
             base_url,
             params={"businessesPage": str(page), "locationHash": LOCATION_HASH},
         )
-        listings = _extract_listings_from_ld_json(soup)
+        json_ld = _extract_json_ld(html)
+        listings = _parse_salons(json_ld)
         if not listings:
             print("No listings found in ld+json; page structure may have changed.")
             break
@@ -211,7 +217,7 @@ def scrape_booksy(
 def main() -> None:
     for target in SCRAPE_TARGETS:
         print(f"\n=== Scraping: {target['category']} ===")
-        data = scrape_booksy(base_url=target["url"], max_pages=10, max_salons=10)
+        data = scrape_booksy(base_url=target["url"], max_pages=10, max_salons=100)
         df = pd.DataFrame(data)
         df["category"] = target["category"]
         df.to_csv(f"{target['name']}.csv", index=False, encoding="utf-8-sig")

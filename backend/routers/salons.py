@@ -1,5 +1,3 @@
-from typing import List
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -10,7 +8,7 @@ from schemas import SalonSchema, SalonUpdate
 router = APIRouter(prefix="/salons", tags=["salons"])
 
 
-@router.get("", response_model=List[SalonSchema])
+@router.get("", response_model=list[SalonSchema])
 def read_salons(db: Session = Depends(get_db)):
     return db.query(SalonModel).all()
 
